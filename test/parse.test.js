@@ -14,6 +14,11 @@ const cases = [
   ['add 600 insurance', { amount: 600, category: 'Insurance' }],
   ['add 300 something odd', { amount: 300, category: 'Other' }],
   ['add 500 petrol yesterday', { amount: 500, category: 'Fuel', daysAgo: 1 }],
+  ['add one 200 in petrol', { amount: 1200, category: 'Fuel' }],
+  ['add one and 200 in petrol', { amount: 1200, category: 'Fuel' }],
+  ['add twelve hundred petrol', { amount: 1200, category: 'Fuel' }],
+  ['add one thousand two hundred in petrol', { amount: 1200, category: 'Fuel' }],
+  ['add fifty petrol', { amount: 50, category: 'Fuel' }],
   ['€45 fuel', { amount: 45, category: 'Fuel' }],
 ];
 for (const [text, want] of cases) {

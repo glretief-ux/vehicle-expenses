@@ -23,12 +23,49 @@ function toNum(s) {
   return parseFloat(s);
 }
 
+
+const SMALL = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+
+// Watch dictation often writes 1200 as "one 200", "one and 200" or "twelve hundred".
+function fixSpokenNumbers(t) {
+  // "one 200", "one and 200", "twelve 200" -> 1200
+  t = t.replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\s+(?:and\s+)?(\d{3})\b/g, (m, w, d) => String(SMALL[w]) + d);
+  // "1 and 200" -> 1200
+  t = t.replace(/\b(\d{1,3})\s+and\s+(\d{3})\b/g, '$1$2');
+  // fully spelled-out numbers, only when no digits are present
+  if (!/\d/.test(t)) {
+    const words = t.split(/\s+/);
+    const out = [];
+    let i = 0;
+    const isNum = (w) => w in SMALL || w in TENS || w === 'hundred' || w === 'thousand';
+    while (i < words.length) {
+      if (isNum(words[i])) {
+        let total = 0, cur = 0, j = i;
+        while (j < words.length && (isNum(words[j]) || (words[j] === 'and' && j + 1 < words.length && isNum(words[j + 1])))) {
+          const w = words[j];
+          if (w in SMALL) cur += SMALL[w];
+          else if (w in TENS) cur += TENS[w];
+          else if (w === 'hundred') cur = (cur || 1) * 100;
+          else if (w === 'thousand') { total += (cur || 1) * 1000; cur = 0; }
+          j++;
+        }
+        out.push(String(total + cur));
+        i = j;
+      } else { out.push(words[i]); i++; }
+    }
+    t = out.join(' ');
+  }
+  return t;
+}
+
 // Turns dictated text into a structured expense (or an undo command).
 export function parseExpense(input) {
   let t = String(input || '').toLowerCase().replace(/[€$£]/g, ' ').trim();
   if (!t) return { error: 'I heard nothing. Say for example: add 1200 in petrol.' };
   if (/^(undo|delete (the )?last|remove (the )?last|cancel (the )?last)/.test(t)) return { action: 'undo' };
 
+  t = fixSpokenNumbers(t);
   let daysAgo = 0;
   if (/\byesterday\b/.test(t)) { daysAgo = 1; t = t.replace(/\byesterday\b/g, ' '); }
   t = t.replace(/\btoday\b/g, ' ');
