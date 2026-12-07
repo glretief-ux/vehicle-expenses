@@ -1,0 +1,14 @@
+name = "vehicle-expenses"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+CURRENCY = "R"
+TIMEZONE = "Africa/Johannesburg"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vehicle-expenses"
+database_id = "REPLACE_WITH_YOUR_D1_ID"
+
+# Set your secret token with:  npx wrangler secret put API_TOKEN
