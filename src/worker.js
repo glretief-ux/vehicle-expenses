@@ -178,7 +178,7 @@ async function handleAdd(request, env, tz) {
   }
   let p;
   if (body.amount != null && !raw) {
-    p = { amount: Number(body.amount), category: body.category || 'Other', note: body.note || null, odometer: body.odometer || null, litres: body.litres || null, daysAgo: 0 };
+    p = { amount: Number(body.amount), category: body.category || 'Other', note: body.note || null, odometer: body.odometer || null, litres: body.litres || null, daysAgo: Math.max(0, Math.min(366, Number(body.days_ago) || 0)) };
     if (!(p.amount > 0)) return json({ ok: false, say: 'Invalid amount.' }, 400);
   } else {
     p = parseExpense(textIn);
@@ -224,6 +224,114 @@ async function handleCsv(env) {
   return new Response(head + '\n' + body + '\n', { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="vehicle-expenses.csv"' } });
 }
 
+
+// ---- MCP endpoint so the Claude app (phone, watch) can add and read expenses ----
+const MCP_TOOLS = [
+  {
+    name: 'add_expense',
+    description: 'Record a vehicle expense (fuel, service, tyres, repairs, insurance, licence, tolls and parking, washing, fines, other). Use this whenever the user says things like "add 1200 petrol" or "R450 car wash for Elize". Pass vehicle only if the user names one.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Amount in rand' },
+        category: { type: 'string', enum: ['Fuel', 'Service', 'Tyres', 'Repairs', 'Insurance', 'Licence', 'Tolls & Parking', 'Washing', 'Fines', 'Other'] },
+        note: { type: 'string', description: 'Specific item, e.g. Diesel, Brakes, Oil change' },
+        vehicle: { type: 'string', description: 'Vehicle name, e.g. Elize. Omit for the default car (My car).' },
+        litres: { type: 'number', description: 'Litres, for fuel only' },
+        odometer: { type: 'integer', description: 'Odometer in km' },
+        days_ago: { type: 'integer', description: '0 for today, 1 for yesterday' }
+      },
+      required: ['amount', 'category']
+    }
+  },
+  {
+    name: 'expense_summary',
+    description: 'Totals for this month, this year and all time with a breakdown by category, plus the latest entries. Optionally for one vehicle (use My car for the default one).',
+    inputSchema: { type: 'object', properties: { vehicle: { type: 'string' } } }
+  },
+  {
+    name: 'undo_last_expense',
+    description: 'Delete the most recently added expense.',
+    inputSchema: { type: 'object', properties: {} }
+  }
+];
+
+async function mcpCall(env, tz, name, args) {
+  args = args || {};
+  if (name === 'add_expense') {
+    const veh = args.vehicle && !/^my car$/i.test(String(args.vehicle)) ? String(args.vehicle) : null;
+    let vehicle = veh;
+    if (veh) {
+      const names = await vehicleNames(env);
+      const hit = names.find((n) => n.toLowerCase() === veh.toLowerCase()) || names.find((n) => findVehicle(veh, n));
+      if (hit) vehicle = hit;
+    }
+    const r = await handleAdd(new Request('https://x/api/add', { method: 'POST', body: JSON.stringify({ amount: args.amount, category: args.category, note: args.note, vehicle, litres: args.litres, odometer: args.odometer, days_ago: args.days_ago }) }), env, tz);
+    return (await r.json()).say;
+  }
+  if (name === 'undo_last_expense') {
+    const r = await handleAdd(new Request('https://x/api/add', { method: 'POST', body: JSON.stringify({ text: 'undo' }) }), env, tz);
+    return (await r.json()).say;
+  }
+  if (name === 'expense_summary') {
+    let v = args.vehicle ? String(args.vehicle) : '';
+    if (/^my car$/i.test(v)) v = '__default';
+    const d = await (await handleSummary(env, tz, v)).json();
+    const cur = d.currency;
+    const f = (n) => cur + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const cats = (rows) => rows.map((r) => r.category + ' ' + f(r.total)).join(', ') || 'none';
+    return [
+      'Vehicle: ' + (v === '__default' ? 'My car' : v || 'all') + (d.vehicles.length ? ' (vehicles: My car, ' + d.vehicles.join(', ') + ')' : ''),
+      'This month: ' + f(d.month.total) + ' (' + d.month.count + ' entries). By category: ' + cats(d.catMonth),
+      'This year: ' + f(d.year.total) + '. By category: ' + cats(d.catYear),
+      'All time: ' + f(d.all.total),
+      'Latest: ' + d.recent.slice(0, 5).map((r) => r.day + ' ' + r.category + ' ' + f(r.amount) + (r.vehicle ? ' (' + r.vehicle + ')' : '')).join('; ')
+    ].join('\n');
+  }
+  throw new Error('Unknown tool');
+}
+
+async function handleMcp(request, env, tz) {
+  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { allow: 'POST' } });
+  let msg;
+  try { msg = await request.json(); } catch (e) { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
+  const one = async (m) => {
+    if (m.id === undefined) return null; // notification
+    const ok = (result) => ({ jsonrpc: '2.0', id: m.id, result });
+    try {
+      if (m.method === 'initialize') return ok({ protocolVersion: (m.params && m.params.protocolVersion) || '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'vehicle-expenses', version: '1.0.0' } });
+      if (m.method === 'ping') return ok({});
+      if (m.method === 'tools/list') return ok({ tools: MCP_TOOLS });
+      if (m.method === 'tools/call') {
+        try {
+          await init(env);
+          const text = await mcpCall(env, tz, m.params && m.params.name, m.params && m.params.arguments);
+          return ok({ content: [{ type: 'text', text: String(text) }] });
+        } catch (e) {
+          return ok({ content: [{ type: 'text', text: 'Error: ' + (e && e.message ? e.message : e) }], isError: true });
+        }
+      }
+      return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } };
+    } catch (e) {
+      return { jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'Internal error' } };
+    }
+  };
+  if (Array.isArray(msg)) {
+    const out = (await Promise.all(msg.map(one))).filter(Boolean);
+    return out.length ? json(out) : new Response(null, { status: 202 });
+  }
+  const res = await one(msg);
+  return res ? json(res) : new Response(null, { status: 202 });
+}
+
+function tokenMatches(given, env) {
+  const real = env.API_TOKEN || '';
+  if (!real || given.length !== real.length) return false;
+  let diff = 0;
+  for (let i = 0; i < real.length; i++) diff |= given.charCodeAt(i) ^ real.charCodeAt(i);
+  return diff === 0;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -232,6 +340,11 @@ export default {
       return new Response(PAGE.replace('__CUR__', JSON.stringify(env.CURRENCY || 'R')), {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
       });
+    }
+    if (url.pathname.startsWith('/mcp/')) {
+      let given = ''; try { given = decodeURIComponent(url.pathname.slice(5)); } catch (e) {}
+      if (!tokenMatches(given, env)) return new Response('Not found', { status: 404 });
+      return await handleMcp(request, env, tz);
     }
     if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
     if (!authorised(request, env)) return json({ ok: false, say: 'Not authorised.' }, 401);
