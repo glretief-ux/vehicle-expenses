@@ -124,13 +124,23 @@ async function init(env) {
     'CREATE TABLE IF NOT EXISTS expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, amount REAL NOT NULL, category TEXT NOT NULL, note TEXT, vehicle TEXT, odometer INTEGER, litres REAL, day TEXT NOT NULL, created_at TEXT NOT NULL, raw TEXT)'
   ).run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_expenses_day ON expenses(day)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS vehicles (name TEXT PRIMARY KEY)').run();
   ready = true;
 }
 
 const money = (env, n) => (env.CURRENCY || 'R') + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
-async function totals(env, prefix) {
-  const r = await env.DB.prepare('SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS n FROM expenses WHERE day LIKE ?').bind(prefix + '%').first();
+function vf(v) {
+  if (!v) return { w: '', b: [] };
+  if (v === '__default') return { w: " AND (vehicle IS NULL OR vehicle = '')", b: [] };
+  return { w: ' AND vehicle = ? COLLATE NOCASE', b: [v] };
+}
+async function vehicleNames(env) {
+  return (await env.DB.prepare('SELECT name FROM vehicles ORDER BY rowid').all()).results.map((r) => r.name);
+}
+async function totals(env, prefix, v) {
+  const f = vf(v);
+  const r = await env.DB.prepare('SELECT COALESCE(SUM(amount),0) AS total, COUNT(*) AS n FROM expenses WHERE day LIKE ?' + f.w).bind(prefix + '%', ...f.b).first();
   return { total: r.total, count: r.n };
 }
 
@@ -138,12 +148,20 @@ async function handleAdd(request, env, tz) {
   let body = {};
   try { body = await request.json(); } catch (e) {}
   const raw = body.text != null ? String(body.text) : '';
+  let vehicle = body.vehicle ? String(body.vehicle).trim().slice(0, 40) : null;
+  let textIn = raw;
+  if (raw) {
+    for (const name of await vehicleNames(env)) {
+      const re = new RegExp('\\b' + name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
+      if (re.test(textIn)) { vehicle = name; textIn = textIn.replace(re, ' '); break; }
+    }
+  }
   let p;
   if (body.amount != null && !raw) {
     p = { amount: Number(body.amount), category: body.category || 'Other', note: body.note || null, odometer: body.odometer || null, litres: body.litres || null, daysAgo: 0 };
     if (!(p.amount > 0)) return json({ ok: false, say: 'Invalid amount.' }, 400);
   } else {
-    p = parseExpense(raw);
+    p = parseExpense(textIn);
   }
   if (p.error) return json({ ok: false, say: p.error }, 400);
 
@@ -155,27 +173,27 @@ async function handleAdd(request, env, tz) {
   }
 
   const day = dayInTz(tz, p.daysAgo);
-  const vehicle = body.vehicle ? String(body.vehicle).slice(0, 40) : null;
   await env.DB.prepare('INSERT INTO expenses (amount, category, note, vehicle, odometer, litres, day, created_at, raw) VALUES (?,?,?,?,?,?,?,?,?)')
     .bind(p.amount, p.category, p.note, vehicle, p.odometer, p.litres, day, new Date().toISOString(), raw || null).run();
   const month = await totals(env, day.slice(0, 7));
   return json({
     ok: true,
-    say: 'Added ' + money(env, p.amount) + ' ' + p.category + '. This month: ' + money(env, month.total) + '.',
+    say: 'Added ' + money(env, p.amount) + ' ' + p.category + (vehicle ? ' for ' + vehicle : '') + '. This month: ' + money(env, month.total) + '.',
     entry: { amount: p.amount, category: p.category, note: p.note, day },
     month_total: month.total,
   });
 }
 
-async function handleSummary(env, tz) {
+async function handleSummary(env, tz, v) {
+  const f = vf(v);
   const today = dayInTz(tz, 0);
-  const [month, year, all] = await Promise.all([totals(env, today.slice(0, 7)), totals(env, today.slice(0, 4)), totals(env, '')]);
-  const cat = async (prefix) => (await env.DB.prepare('SELECT category, SUM(amount) AS total, COUNT(*) AS n FROM expenses WHERE day LIKE ? GROUP BY category ORDER BY total DESC').bind(prefix + '%').all()).results;
+  const [month, year, all] = await Promise.all([totals(env, today.slice(0, 7), v), totals(env, today.slice(0, 4), v), totals(env, '', v)]);
+  const cat = async (prefix) => (await env.DB.prepare('SELECT category, SUM(amount) AS total, COUNT(*) AS n FROM expenses WHERE day LIKE ?' + f.w + ' GROUP BY category ORDER BY total DESC').bind(prefix + '%', ...f.b).all()).results;
   const [catMonth, catYear] = await Promise.all([cat(today.slice(0, 7)), cat(today.slice(0, 4))]);
-  const months = (await env.DB.prepare('SELECT substr(day,1,7) AS month, SUM(amount) AS total FROM expenses GROUP BY month ORDER BY month DESC LIMIT 12').all()).results;
-  const grid = (await env.DB.prepare("SELECT substr(day,1,7) AS month, category, SUM(amount) AS total FROM expenses GROUP BY month, category ORDER BY month DESC LIMIT 120").all()).results;
-  const recent = (await env.DB.prepare('SELECT id, amount, category, note, vehicle, odometer, litres, day FROM expenses ORDER BY day DESC, id DESC LIMIT 50').all()).results;
-  return json({ today, currency: env.CURRENCY || 'R', month, year, all, catMonth, catYear, months, grid, recent });
+  const months = (await env.DB.prepare('SELECT substr(day,1,7) AS month, SUM(amount) AS total FROM expenses WHERE 1=1' + f.w + ' GROUP BY month ORDER BY month DESC LIMIT 12').bind(...f.b).all()).results;
+  const grid = (await env.DB.prepare("SELECT substr(day,1,7) AS month, category, SUM(amount) AS total FROM expenses WHERE 1=1" + f.w + " GROUP BY month, category ORDER BY month DESC LIMIT 120").bind(...f.b).all()).results;
+  const recent = (await env.DB.prepare('SELECT id, amount, category, note, vehicle, odometer, litres, day FROM expenses WHERE 1=1' + f.w + ' ORDER BY day DESC, id DESC LIMIT 50').bind(...f.b).all()).results;
+  return json({ today, currency: env.CURRENCY || 'R', month, year, all, catMonth, catYear, months, grid, recent, vehicles: await vehicleNames(env) });
 }
 
 async function handleCsv(env) {
@@ -200,7 +218,17 @@ export default {
     try {
       await init(env);
       if (request.method === 'POST' && url.pathname === '/api/add') return await handleAdd(request, env, tz);
-      if (request.method === 'GET' && url.pathname === '/api/summary') return await handleSummary(env, tz);
+      if (request.method === 'GET' && url.pathname === '/api/summary') return await handleSummary(env, tz, url.searchParams.get('vehicle') || '');
+      if (url.pathname === '/api/vehicles') {
+        if (request.method === 'GET') return json({ ok: true, vehicles: await vehicleNames(env) });
+        if (request.method === 'POST') {
+          let b = {}; try { b = await request.json(); } catch (e) {}
+          const name = String(b.name || '').trim().slice(0, 40);
+          if (!name) return json({ ok: false, say: 'Give the vehicle a name.' }, 400);
+          await env.DB.prepare('INSERT OR IGNORE INTO vehicles (name) VALUES (?)').bind(name).run();
+          return json({ ok: true, say: 'Vehicle added: ' + name, vehicles: await vehicleNames(env) });
+        }
+      }
       if (request.method === 'GET' && url.pathname === '/api/export.csv') return await handleCsv(env);
       const del = url.pathname.match(/^\/api\/expenses\/(\d+)$/);
       if (request.method === 'DELETE' && del) {
@@ -280,10 +308,16 @@ select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(
 .frow button{background:linear-gradient(135deg,#ff7a18,#ff3d81);color:#fff;border:0;border-radius:12px;padding:0 22px;font-weight:700;font-size:15px;margin-bottom:8px}
 .or{color:var(--mute);font-size:12px;margin:6px 2px 6px}
 .panel .add{margin:0;border-radius:14px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 2px;-webkit-overflow-scrolling:touch}
+.chip{flex:none;background:var(--card);border:1px solid var(--line);color:var(--mute);border-radius:999px;padding:8px 16px;font-size:14px;font-weight:600}
+.chip.on{background:linear-gradient(135deg,#00c6ff,#7b2ff7);color:#fff;border-color:transparent}
+.chip.plus{border-style:dashed;color:#00c6ff}
 @media(max-width:420px){.stat b{font-size:17px}}
 </style></head><body><div class="wrap">
 <header><div class="logo">&#128663;</div><div><h1>Vehicle Expenses</h1><div class="sub" id="sub">Your running costs, all in one place</div></div></header>
-<div class="panel" style="margin-top:16px"><h2>Add an expense</h2>
+<div class="chips" id="chips"></div>
+<div class="panel" style="margin-top:12px"><h2>Add an expense</h2>
+<select id="veh"></select>
 <select id="item"></select>
 <div class="frow"><input id="amt" type="number" inputmode="decimal" placeholder="Amount" step="0.01"><button id="addf">Add</button></div>
 <div class="frow" id="extra"><input id="lit" type="number" inputmode="decimal" placeholder="Litres" step="0.01"><input id="odo" type="number" inputmode="numeric" placeholder="Odometer km"></div>
@@ -364,7 +398,14 @@ function drawPie(cv,rows,a){if(!rows)return;var S=pieScene(rows);if(!S.scene.len
   drawScene(cv,S.scene,a,0.85,0.66,function(g,P){g.font='bold 11px -apple-system,sans-serif';g.textAlign='center';g.fillStyle='#fff';
     S.scene.forEach(function(pr){if(pr.pc<6)return;var q=P([Math.cos(pr.mid)*0.65,0.29,Math.sin(pr.mid)*0.65]);g.fillText(pr.pc+'%',q[0],q[1]+4)})},0.5,0.55)}
 /*END3D*/
-var G1=null,G2=null;
+var G1=null,G2=null,VEH='',VL=[];
+function renderVeh(){var ch=document.getElementById('chips');ch.textContent='';
+  [['','All'],['__default','My car']].concat(VL.map(function(n){return [n,n]})).forEach(function(x){var b=el('button','chip'+(VEH===x[0]?' on':''),x[1]);b.onclick=function(){VEH=x[0];renderVeh();load()};ch.appendChild(b)});
+  var pl=el('button','chip plus','+ Vehicle');pl.onclick=function(){var n=prompt('Name of the new vehicle (one word is best, for voice)');if(!n)return;
+    api('/api/vehicles',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n})}).then(function(r){return r.json()}).then(function(d){if(d.vehicles){VL=d.vehicles;VEH=n.trim();renderVeh();load()}})};ch.appendChild(pl);
+  var vs=document.getElementById('veh'),cur=vs.value;vs.textContent='';
+  [['__default','My car']].concat(VL.map(function(n){return [n,n]})).forEach(function(x){var o=document.createElement('option');o.value=x[0];o.textContent=x[1];vs.appendChild(o)});
+  vs.value=(VEH&&VEH!=='')?VEH:(cur||'__default')}
 function donut(rows,total){var d=document.getElementById('donut'),lg=document.getElementById('legend');d.textContent='';lg.textContent='';
   if(!rows.length||!total){d.style.background='#232b47';var c0=el('div');c0.appendChild(el('span','',fmt(0)));d.appendChild(c0);lg.appendChild(el('div','empty','Nothing recorded this month yet'));return}
   var acc=0,parts=[];rows.forEach(function(r){var s=acc/total*100;acc+=r.total;parts.push(cc(r.category)[0]+' '+s+'% '+(acc/total*100)+'%')});
@@ -377,7 +418,8 @@ function bars(id,rows){var box=document.getElementById(id);box.textContent='';va
   rows.forEach(function(r){var b=el('div','bar');var t=el('div','t');t.appendChild(el('span','',r.category));t.appendChild(el('span','',fmt(r.total)));b.appendChild(t);
     var tr=el('div','tr');var f=el('div','f');f.style.width=(max?Math.round(r.total/max*100):0)+'%';f.style.background='linear-gradient(90deg,'+cc(r.category)[0]+','+cc(r.category)[0]+'aa)';tr.appendChild(f);b.appendChild(tr);box.appendChild(b)})}
 function load(){if(!token){askToken();return}
-  api('/api/summary').then(function(r){return r.json()}).then(function(d){
+  api('/api/summary?vehicle='+encodeURIComponent(VEH)).then(function(r){return r.json()}).then(function(d){
+    if(d.vehicles&&JSON.stringify(d.vehicles)!==JSON.stringify(VL)){VL=d.vehicles;renderVeh()}
     var c=document.getElementById('cards');c.textContent='';
     [['This month',d.month],['This year',d.year],['All time',d.all]].forEach(function(x){var k=el('div','stat');k.appendChild(el('span','',x[0]));k.appendChild(el('b','',fmt(x[1].total)));k.appendChild(el('small','',x[1].count+' entries'));c.appendChild(k)});
     donut(d.catMonth,d.month.total);bars('caty',d.catYear);G1=d.grid;G2=d.catYear;
@@ -391,7 +433,7 @@ function load(){if(!token){askToken();return}
       i.appendChild(el('b','',fmt(x.amount)));var del=el('button','x','x');del.onclick=function(){if(confirm('Delete this entry?'))api('/api/expenses/'+x.id,{method:'DELETE'}).then(load)};i.appendChild(del);rc.appendChild(i)})
   }).catch(function(){})}
 function add(){var v=document.getElementById('txt').value.trim();if(!v)return;
-  api('/api/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:v})}).then(function(r){return r.json()}).then(function(d){
+  api('/api/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(VEH&&VEH!=='__default'?{text:v,vehicle:VEH}:{text:v})}).then(function(r){return r.json()}).then(function(d){
     var m=document.getElementById('msg');m.textContent=d.say||'';m.className=d.ok?'':'err';if(d.ok){document.getElementById('txt').value='';load()}}).catch(function(){})}
 var ITEMS={'Fuel':['Petrol 93','Petrol 95','Diesel','Fuel (other)'],'Service':['Full service','Minor service','Oil change','Filters','Service (other)'],'Tyres':['New tyres','Puncture repair','Wheel alignment','Wheel balancing','Tyres (other)'],'Repairs':['Brakes','Battery','Clutch','Gearbox','Exhaust','Windscreen','Shocks','Electrical','Bodywork','Repair (other)'],'Insurance':['Car insurance','Excess payment'],'Licence':['Licence disc renewal','Roadworthy test','Registration'],'Tolls & Parking':['Toll','Parking','E-tag top-up'],'Washing':['Car wash','Valet','Polish and detailing'],'Fines':['Speeding fine','Parking fine','Fine (other)'],'Other':['Accessories','Other expense']};
 (function(){var sel=document.getElementById('item');Object.keys(ITEMS).forEach(function(c){var g=document.createElement('optgroup');g.label=c;ITEMS[c].forEach(function(it){var o=document.createElement('option');o.value=c+'|'+it;o.textContent=it;g.appendChild(o)});sel.appendChild(g)});
@@ -399,7 +441,7 @@ var ITEMS={'Fuel':['Petrol 93','Petrol 95','Diesel','Fuel (other)'],'Service':['
 function addForm(){var sel=document.getElementById('item').value.split('|'),amt=parseFloat(document.getElementById('amt').value);
   var m=document.getElementById('msg');if(!(amt>0)){m.textContent='Enter an amount first.';m.className='err';return}
   var note=document.getElementById('nt').value.trim(),it=sel[1],lit=parseFloat(document.getElementById('lit').value),odo=parseInt(document.getElementById('odo').value,10);
-  var body={amount:amt,category:sel[0],note:note?(it+' - '+note):it};if(lit>0&&sel[0]==='Fuel')body.litres=lit;if(odo>0&&sel[0]==='Fuel')body.odometer=odo;
+  var vv=document.getElementById('veh').value;var body={amount:amt,category:sel[0],note:note?(it+' - '+note):it};if(vv&&vv!=='__default')body.vehicle=vv;if(lit>0&&sel[0]==='Fuel')body.litres=lit;if(odo>0&&sel[0]==='Fuel')body.odometer=odo;
   api('/api/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json()}).then(function(d){
     m.textContent=d.say||'';m.className=d.ok?'':'err';if(d.ok){['amt','lit','odo','nt'].forEach(function(i){document.getElementById(i).value=''});load()}}).catch(function(){})}
 document.getElementById('addf').onclick=addForm;
@@ -413,5 +455,5 @@ function drag(id,set){var c=document.getElementById(id),x0=null;c.addEventListen
   c.addEventListener('pointermove',function(e){if(x0===null)return;set((e.clientX-x0)*0.012);x0=e.clientX});
   c.addEventListener('pointerup',function(){x0=null});c.addEventListener('pointercancel',function(){x0=null})}
 drag('cv1',function(d){YAW1+=d});drag('cv2',function(d){YAW2+=d});
-load();requestAnimationFrame(frame);
+renderVeh();load();requestAnimationFrame(frame);
 <\/script></body></html>`;
