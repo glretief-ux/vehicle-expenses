@@ -173,8 +173,9 @@ async function handleSummary(env, tz) {
   const cat = async (prefix) => (await env.DB.prepare('SELECT category, SUM(amount) AS total, COUNT(*) AS n FROM expenses WHERE day LIKE ? GROUP BY category ORDER BY total DESC').bind(prefix + '%').all()).results;
   const [catMonth, catYear] = await Promise.all([cat(today.slice(0, 7)), cat(today.slice(0, 4))]);
   const months = (await env.DB.prepare('SELECT substr(day,1,7) AS month, SUM(amount) AS total FROM expenses GROUP BY month ORDER BY month DESC LIMIT 12').all()).results;
+  const grid = (await env.DB.prepare("SELECT substr(day,1,7) AS month, category, SUM(amount) AS total FROM expenses GROUP BY month, category ORDER BY month DESC LIMIT 120").all()).results;
   const recent = (await env.DB.prepare('SELECT id, amount, category, note, vehicle, odometer, litres, day FROM expenses ORDER BY day DESC, id DESC LIMIT 50').all()).results;
-  return json({ today, currency: env.CURRENCY || 'R', month, year, all, catMonth, catYear, months, recent });
+  return json({ today, currency: env.CURRENCY || 'R', month, year, all, catMonth, catYear, months, grid, recent });
 }
 
 async function handleCsv(env) {
@@ -246,7 +247,7 @@ h2{font-size:13px;color:var(--mute);margin:0 0 12px;text-transform:uppercase;let
 .donutrow{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 .donut{width:150px;height:150px;border-radius:50%;position:relative;flex:none}
 .donut::after{content:"";position:absolute;inset:26px;background:var(--card);border-radius:50%}
-.donut div{position:absolute;inset:0;display:grid;place-items:center;text-align:center;z-index:1;font-weight:700;font-size:15px}
+.donut div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:1;font-weight:700;font-size:15px}
 .donut small{display:block;color:var(--mute);font-weight:400;font-size:11px}
 .legend{flex:1;min-width:180px}
 .lg{display:flex;align-items:center;justify-content:space-between;padding:6px 0;font-size:14px}
@@ -271,6 +272,8 @@ h2{font-size:13px;color:var(--mute);margin:0 0 12px;text-transform:uppercase;let
 .foot{display:flex;gap:10px;margin-top:18px}
 .ghost{background:transparent;border:1px solid var(--line);color:var(--mute);border-radius:10px;padding:9px 14px;font-size:14px}
 .empty{color:var(--mute);font-size:14px;padding:6px 0}
+.cv{width:100%;height:280px;display:block;touch-action:pan-y;cursor:grab;border-radius:12px;background:radial-gradient(ellipse at 50% 80%,#1c2756,transparent 70%)}
+.hint{color:var(--mute);font-size:12px;margin-top:6px;text-align:center}
 @media(max-width:420px){.stat b{font-size:17px}}
 </style></head><body><div class="wrap">
 <header><div class="logo">&#128663;</div><div><h1>Vehicle Expenses</h1><div class="sub" id="sub">Your running costs, all in one place</div></div></header>
@@ -278,6 +281,8 @@ h2{font-size:13px;color:var(--mute);margin:0 0 12px;text-transform:uppercase;let
 <div id="msg"></div>
 <div class="stats" id="cards"></div>
 <div class="panel"><h2>This month</h2><div class="donutrow"><div class="donut" id="donut"></div><div class="legend" id="legend"></div></div></div>
+<div class="panel"><h2>3D: months by category</h2><canvas class="cv" id="cv1"></canvas><div class="hint">Drag left or right to rotate</div></div>
+<div class="panel"><h2>3D: this year by category</h2><canvas class="cv" id="cv2" style="height:240px"></canvas><div class="hint">Drag to rotate</div></div>
 <div class="panel"><h2>This year by category</h2><div id="caty"></div></div>
 <div class="panel"><h2>Monthly totals</h2><div class="cols" id="months"></div></div>
 <div class="panel"><h2>Recent entries</h2><div id="recent"></div></div>
@@ -293,6 +298,61 @@ function icon(c){var d=el('div','ic');d.style.background=cc(c)[0]+'33';d.innerHT
 function askToken(){var t=prompt('Enter your access token');if(t){token=t.trim();try{localStorage.setItem('vt',token)}catch(e){}load()}}
 function api(path,opt){opt=opt||{};opt.headers=Object.assign({Authorization:'Bearer '+token},opt.headers||{});
   return fetch(path,opt).then(function(r){if(r.status===401){askToken();throw new Error('auth')}return r})}
+/*3D*/
+var YAW1=-0.6,YAW2=0.5,AUTO=true;
+function hexRgb(h){return [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)]}
+function shade(h,f){var c=hexRgb(h);return 'rgb('+Math.min(255,Math.round(c[0]*f))+','+Math.min(255,Math.round(c[1]*f))+','+Math.min(255,Math.round(c[2]*f))+')'}
+function view(p,a,pt){var x=p[0]*Math.cos(a)+p[2]*Math.sin(a),z0=-p[0]*Math.sin(a)+p[2]*Math.cos(a),y=p[1];
+  return [x,y*Math.cos(pt)-z0*Math.sin(pt),y*Math.sin(pt)+z0*Math.cos(pt)]}
+function prismFaces(pr,a,pt){var poly=pr.poly,n=poly.length,ar=0,i;
+  for(i=0;i<n;i++){var q=poly[(i+1)%n];ar+=poly[i][0]*q[1]-q[0]*poly[i][1]}
+  var sg=ar>=0?1:-1,faces=[];
+  var topPts=poly.map(function(p){return [p[0],pr.y1,p[1]]});
+  var nt=view([0,1,0],a,pt);
+  if(nt[2]>0)faces.push({pts:topPts.map(function(p){return view(p,a,pt)}),col:shade(pr.color,1.12),z:0});
+  for(i=0;i<n;i++){var p1=poly[i],p2=poly[(i+1)%n],dx=p2[0]-p1[0],dz=p2[1]-p1[1];
+    var nm=view([sg*dz,0,-sg*dx],a,pt);
+    if(nm[2]>0.001){var L=Math.sqrt(dx*dx+dz*dz)||1,lit=0.55+0.35*(nm[0]/L*-1+0.5);
+      faces.push({pts:[[p1[0],pr.y0,p1[1]],[p2[0],pr.y0,p2[1]],[p2[0],pr.y1,p2[1]],[p1[0],pr.y1,p1[1]]].map(function(p){return view(p,a,pt)}),col:shade(pr.color,Math.max(0.45,Math.min(0.95,lit))),z:0})}}
+  faces.forEach(function(f){var s=0;f.pts.forEach(function(p){s+=p[2]});f.z=s/f.pts.length});
+  return faces}
+function drawScene(cv,scene,a,pt,sc,after,ox,oy){var dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  if(cv.width!==Math.round(w*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+  var g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  var s=sc*Math.min(w,h*1.5)/2,cx=w*(ox||0.5),cy=h*(oy||0.62);
+  function P(v){return [cx+v[0]*s,cy-v[1]*s]}
+  var items=scene.map(function(pr){var c=view([pr.cx,(pr.y0+pr.y1)/2,pr.cz],a,pt);return {pr:pr,z:c[2]}});
+  items.sort(function(x,y){if(x.pr.floor!==y.pr.floor)return x.pr.floor?-1:1;return x.z-y.z});
+  items.forEach(function(it){var fs=prismFaces(it.pr,a,pt);fs.sort(function(x,y){return x.z-y.z});
+    fs.forEach(function(f){g.beginPath();f.pts.forEach(function(p,i){var q=P(p);if(i)g.lineTo(q[0],q[1]);else g.moveTo(q[0],q[1])});g.closePath();g.fillStyle=f.col;g.fill();g.strokeStyle='rgba(255,255,255,0.10)';g.lineWidth=1;g.stroke()})});
+  if(after)after(g,function(p){return P(view(p,a,pt))})}
+function boxPoly(x,z,r){return [[x-r,z-r],[x+r,z-r],[x+r,z+r],[x-r,z+r]]}
+function barsScene(grid){var months=[],cats=[],val={};
+  grid.forEach(function(r){if(months.indexOf(r.month)<0)months.push(r.month);if(cats.indexOf(r.category)<0)cats.push(r.category);val[r.month+'|'+r.category]=r.total});
+  months.sort();months=months.slice(-6);cats.sort();
+  var mx=0;grid.forEach(function(r){if(months.indexOf(r.month)>=0&&r.total>mx)mx=r.total});
+  var M=months.length,C=cats.length,sx=M>1?2/(M-1):0,sz=C>1?1.4/(C-1):0,r=Math.min(0.17,(M>1?sx:1)*0.36),rz=Math.min(0.17,(C>1?sz:1)*0.36),scene=[];
+  scene.push({poly:[[-1.3,-0.95],[1.3,-0.95],[1.3,0.95],[-1.3,0.95]],y0:-0.04,y1:0,color:'#1b2447',cx:0,cz:0,floor:true});
+  months.forEach(function(m,i){cats.forEach(function(c,j){var v=val[m+'|'+c];if(!v)return;var x=M>1?-1+i*sx:0,z=C>1?-0.7+j*sz:0,h=Math.max(0.03,v/mx*1.2);
+    scene.push({poly:[[x-r,z-rz],[x+r,z-rz],[x+r,z+rz],[x-r,z+rz]],y0:0,y1:h,color:cc(c)[0],cx:x,cz:z,tag:fmt(v)})})});
+  return {scene:scene,months:months,cats:cats,sx:sx,sz:sz,M:M,C:C}}
+function drawBars(cv,D,a){if(!D)return;var S=barsScene(D);
+  drawScene(cv,S.scene,a,0.6,0.56,function(g,P){g.font='11px -apple-system,sans-serif';g.textAlign='center';g.fillStyle='#8e99b8';
+    S.months.forEach(function(m,i){var q=P([S.M>1?-1+i*S.sx:0,0,1.0]);g.fillText(m.slice(2),q[0],q[1])});
+    g.textAlign='left';S.cats.forEach(function(c,j){var q=P([1.38,0,S.C>1?-0.7+j*S.sz:0]);g.fillStyle=cc(c)[0];g.fillText(c.split(' ')[0],q[0]+2,q[1])})},0.4,0.62)}
+function pieScene(rows){var tot=0;rows.forEach(function(r){tot+=r.total});if(!tot)return {scene:[],tot:0};
+  var scene=[],a0=-Math.PI/2;
+  rows.forEach(function(r){var da=r.total/tot*Math.PI*2,n=Math.max(2,Math.ceil(da/0.12)),poly=[[0,0]],k;
+    for(k=0;k<=n;k++){var t=a0+da*k/n;poly.push([Math.cos(t),Math.sin(t)])}
+    var mid=a0+da/2,ex=0.06;
+    poly=poly.map(function(p){return [p[0]+Math.cos(mid)*ex,p[1]+Math.sin(mid)*ex]});
+    scene.push({poly:poly,y0:0,y1:0.28,color:cc(r.category)[0],cx:Math.cos(mid)*0.5,cz:Math.sin(mid)*0.5,mid:mid,cat:r.category,pc:Math.round(r.total/tot*100)});a0+=da});
+  return {scene:scene,tot:tot}}
+function drawPie(cv,rows,a){if(!rows)return;var S=pieScene(rows);if(!S.scene.length)return;
+  drawScene(cv,S.scene,a,0.85,0.66,function(g,P){g.font='bold 11px -apple-system,sans-serif';g.textAlign='center';g.fillStyle='#fff';
+    S.scene.forEach(function(pr){if(pr.pc<6)return;var q=P([Math.cos(pr.mid)*0.65,0.29,Math.sin(pr.mid)*0.65]);g.fillText(pr.pc+'%',q[0],q[1]+4)})},0.5,0.55)}
+/*END3D*/
+var G1=null,G2=null;
 function donut(rows,total){var d=document.getElementById('donut'),lg=document.getElementById('legend');d.textContent='';lg.textContent='';
   if(!rows.length||!total){d.style.background='#232b47';var c0=el('div');c0.appendChild(el('span','',fmt(0)));d.appendChild(c0);lg.appendChild(el('div','empty','Nothing recorded this month yet'));return}
   var acc=0,parts=[];rows.forEach(function(r){var s=acc/total*100;acc+=r.total;parts.push(cc(r.category)[0]+' '+s+'% '+(acc/total*100)+'%')});
@@ -308,7 +368,7 @@ function load(){if(!token){askToken();return}
   api('/api/summary').then(function(r){return r.json()}).then(function(d){
     var c=document.getElementById('cards');c.textContent='';
     [['This month',d.month],['This year',d.year],['All time',d.all]].forEach(function(x){var k=el('div','stat');k.appendChild(el('span','',x[0]));k.appendChild(el('b','',fmt(x[1].total)));k.appendChild(el('small','',x[1].count+' entries'));c.appendChild(k)});
-    donut(d.catMonth,d.month.total);bars('caty',d.catYear);
+    donut(d.catMonth,d.month.total);bars('caty',d.catYear);G1=d.grid;G2=d.catYear;
     var m=document.getElementById('months');m.textContent='';var rows=d.months.slice().reverse(),mx=0;rows.forEach(function(x){if(x.total>mx)mx=x.total});
     if(!rows.length)m.appendChild(el('div','empty','Nothing yet'));
     rows.forEach(function(x){var col=el('div','col');col.appendChild(el('div','v',Math.round(x.total).toLocaleString()));var b=el('div','b');b.style.height=Math.max(4,Math.round(x.total/mx*100))+'px';col.appendChild(b);col.appendChild(el('small','',x.month.slice(2)));m.appendChild(col)});
@@ -325,5 +385,11 @@ document.getElementById('go').onclick=add;
 document.getElementById('txt').onkeydown=function(e){if(e.key==='Enter')add()};
 document.getElementById('tok').onclick=askToken;
 document.getElementById('csv').onclick=function(){api('/api/export.csv').then(function(r){return r.blob()}).then(function(b){var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='vehicle-expenses.csv';a.click()})};
-load();
+function frame(){if(AUTO){YAW1+=0.004;YAW2+=0.006}
+  var c1=document.getElementById('cv1'),c2=document.getElementById('cv2');if(c1&&G1)drawBars(c1,G1,YAW1);if(c2&&G2)drawPie(c2,G2,YAW2);requestAnimationFrame(frame)}
+function drag(id,set){var c=document.getElementById(id),x0=null;c.addEventListener('pointerdown',function(e){x0=e.clientX;AUTO=false;try{c.setPointerCapture(e.pointerId)}catch(z){}});
+  c.addEventListener('pointermove',function(e){if(x0===null)return;set((e.clientX-x0)*0.012);x0=e.clientX});
+  c.addEventListener('pointerup',function(){x0=null});c.addEventListener('pointercancel',function(){x0=null})}
+drag('cv1',function(d){YAW1+=d});drag('cv2',function(d){YAW2+=d});
+load();requestAnimationFrame(frame);
 <\/script></body></html>`;
