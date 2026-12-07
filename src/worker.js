@@ -274,10 +274,22 @@ h2{font-size:13px;color:var(--mute);margin:0 0 12px;text-transform:uppercase;let
 .empty{color:var(--mute);font-size:14px;padding:6px 0}
 .cv{width:100%;height:280px;display:block;touch-action:pan-y;cursor:grab;border-radius:12px;background:radial-gradient(ellipse at 50% 80%,#1c2756,transparent 70%)}
 .hint{color:var(--mute);font-size:12px;margin-top:6px;text-align:center}
+select,.full,.frow input{width:100%;background:#0d1226;border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:12px;font-size:16px;outline:none;margin-bottom:8px}
+select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8e99b8 50%),linear-gradient(135deg,#8e99b8 50%,transparent 50%);background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-size:6px 6px;background-repeat:no-repeat}
+.frow{display:flex;gap:8px}.frow input{flex:1;min-width:0}
+.frow button{background:linear-gradient(135deg,#ff7a18,#ff3d81);color:#fff;border:0;border-radius:12px;padding:0 22px;font-weight:700;font-size:15px;margin-bottom:8px}
+.or{color:var(--mute);font-size:12px;margin:6px 2px 6px}
+.panel .add{margin:0;border-radius:14px}
 @media(max-width:420px){.stat b{font-size:17px}}
 </style></head><body><div class="wrap">
 <header><div class="logo">&#128663;</div><div><h1>Vehicle Expenses</h1><div class="sub" id="sub">Your running costs, all in one place</div></div></header>
-<div class="add"><input id="txt" placeholder="add 1200 in petrol" autocomplete="off"><button id="go">Add</button></div>
+<div class="panel" style="margin-top:16px"><h2>Add an expense</h2>
+<select id="item"></select>
+<div class="frow"><input id="amt" type="number" inputmode="decimal" placeholder="Amount" step="0.01"><button id="addf">Add</button></div>
+<div class="frow" id="extra"><input id="lit" type="number" inputmode="decimal" placeholder="Litres" step="0.01"><input id="odo" type="number" inputmode="numeric" placeholder="Odometer km"></div>
+<input id="nt" class="full" placeholder="Note (optional)" autocomplete="off">
+<div class="or">or type it, like the watch does</div>
+<div class="add"><input id="txt" placeholder="add 1200 in petrol" autocomplete="off"><button id="go">Add</button></div></div>
 <div id="msg"></div>
 <div class="stats" id="cards"></div>
 <div class="panel"><h2>This month</h2><div class="donutrow"><div class="donut" id="donut"></div><div class="legend" id="legend"></div></div></div>
@@ -381,6 +393,16 @@ function load(){if(!token){askToken();return}
 function add(){var v=document.getElementById('txt').value.trim();if(!v)return;
   api('/api/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:v})}).then(function(r){return r.json()}).then(function(d){
     var m=document.getElementById('msg');m.textContent=d.say||'';m.className=d.ok?'':'err';if(d.ok){document.getElementById('txt').value='';load()}}).catch(function(){})}
+var ITEMS={'Fuel':['Petrol 93','Petrol 95','Diesel','Fuel (other)'],'Service':['Full service','Minor service','Oil change','Filters','Service (other)'],'Tyres':['New tyres','Puncture repair','Wheel alignment','Wheel balancing','Tyres (other)'],'Repairs':['Brakes','Battery','Clutch','Gearbox','Exhaust','Windscreen','Shocks','Electrical','Bodywork','Repair (other)'],'Insurance':['Car insurance','Excess payment'],'Licence':['Licence disc renewal','Roadworthy test','Registration'],'Tolls & Parking':['Toll','Parking','E-tag top-up'],'Washing':['Car wash','Valet','Polish and detailing'],'Fines':['Speeding fine','Parking fine','Fine (other)'],'Other':['Accessories','Other expense']};
+(function(){var sel=document.getElementById('item');Object.keys(ITEMS).forEach(function(c){var g=document.createElement('optgroup');g.label=c;ITEMS[c].forEach(function(it){var o=document.createElement('option');o.value=c+'|'+it;o.textContent=it;g.appendChild(o)});sel.appendChild(g)});
+  function tog(){document.getElementById('extra').style.display=sel.value.split('|')[0]==='Fuel'?'flex':'none'}sel.onchange=tog;tog()})();
+function addForm(){var sel=document.getElementById('item').value.split('|'),amt=parseFloat(document.getElementById('amt').value);
+  var m=document.getElementById('msg');if(!(amt>0)){m.textContent='Enter an amount first.';m.className='err';return}
+  var note=document.getElementById('nt').value.trim(),it=sel[1],lit=parseFloat(document.getElementById('lit').value),odo=parseInt(document.getElementById('odo').value,10);
+  var body={amount:amt,category:sel[0],note:note?(it+' - '+note):it};if(lit>0&&sel[0]==='Fuel')body.litres=lit;if(odo>0&&sel[0]==='Fuel')body.odometer=odo;
+  api('/api/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json()}).then(function(d){
+    m.textContent=d.say||'';m.className=d.ok?'':'err';if(d.ok){['amt','lit','odo','nt'].forEach(function(i){document.getElementById(i).value=''});load()}}).catch(function(){})}
+document.getElementById('addf').onclick=addForm;
 document.getElementById('go').onclick=add;
 document.getElementById('txt').onkeydown=function(e){if(e.key==='Enter')add()};
 document.getElementById('tok').onclick=askToken;
