@@ -144,6 +144,26 @@ async function totals(env, prefix, v) {
   return { total: r.total, count: r.n };
 }
 
+function lev(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+// returns the text with the vehicle name removed, or null. Tolerates one wrong letter (dictation: Elize/Eliza/Elise)
+function findVehicle(text, name) {
+  const n = name.toLowerCase().trim();
+  const words = text.split(/\s+/);
+  const single = !/\s/.test(n);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i].toLowerCase().replace(/[^\p{L}\p{N}'-]/gu, '');
+    if (!w) continue;
+    if (w === n || (single && n.length >= 4 && w.length >= 4 && lev(w, n) <= 1)) { words.splice(i, 1); return words.join(' '); }
+  }
+  if (!single && text.toLowerCase().includes(n)) return text.toLowerCase().replace(n, ' ');
+  return null;
+}
 async function handleAdd(request, env, tz) {
   let body = {};
   try { body = await request.json(); } catch (e) {}
@@ -152,8 +172,8 @@ async function handleAdd(request, env, tz) {
   let textIn = raw;
   if (raw) {
     for (const name of await vehicleNames(env)) {
-      const re = new RegExp('\\b' + name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
-      if (re.test(textIn)) { vehicle = name; textIn = textIn.replace(re, ' '); break; }
+      const hit = findVehicle(textIn, name);
+      if (hit) { vehicle = name; textIn = hit; break; }
     }
   }
   let p;
