@@ -9,6 +9,6 @@ TIMEZONE = "Africa/Johannesburg"
 [[d1_databases]]
 binding = "DB"
 database_name = "vehicle-expenses"
-database_id = "REPLACE_WITH_YOUR_D1_ID"
+database_id = "82e2d857-8e90-409e-bc58-fa210494aee9"
 
 # Set your secret token with:  npx wrangler secret put API_TOKEN
