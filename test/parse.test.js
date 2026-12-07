@@ -19,6 +19,10 @@ const cases = [
   ['add twelve hundred petrol', { amount: 1200, category: 'Fuel' }],
   ['add one thousand two hundred in petrol', { amount: 1200, category: 'Fuel' }],
   ['add fifty petrol', { amount: 50, category: 'Fuel' }],
+  ['At One twee hundred liters of viel', { amount: 1200, category: 'Fuel' }],
+  ['add one two hundred rand fuel', { amount: 1200, category: 'Fuel' }],
+  ['add een twee honderd diesel', { category: 'Fuel' }],
+  ['add 850 diesel 40 litres', { amount: 850, category: 'Fuel', litres: 40 }],
   ['€45 fuel', { amount: 45, category: 'Fuel' }],
 ];
 for (const [text, want] of cases) {

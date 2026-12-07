@@ -3,7 +3,7 @@
 // Bindings needed: DB (D1), secret API_TOKEN. Optional vars: CURRENCY, TIMEZONE.
 
 const CATEGORIES = [
-  ['Fuel', /\b(petrol|fuel|diesel|gas|gasoline|fill[- ]?up|filling|tank)\b/],
+  ['Fuel', /\b(petrol|fuel|viel|vuel|vuul|diesel|gas|gasoline|fill[- ]?up|filling|tank)\b/],
   ['Service', /\b(service|servicing|oil change|oil|grease|filters?)\b/],
   ['Tyres', /\b(tyres?|tires?|alignment|balancing)\b/],
   ['Repairs', /\b(repairs?|repaired|mechanic|garage|brakes?|battery|clutch|gearbox|exhaust|windscreen|shocks?|parts?|fix|fixed)\b/],
@@ -29,6 +29,10 @@ const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy:
 
 // Watch dictation often writes 1200 as "one 200", "one and 200" or "twelve hundred".
 function fixSpokenNumbers(t) {
+  // Afrikaans/Dutch number words that dictation produces with an accent
+  t = t.replace(/\b(een|ein)\b/g, 'one').replace(/\btwee\b/g, 'two').replace(/\bdrie\b/g, 'three').replace(/\bvier\b/g, 'four').replace(/\bvyf\b/g, 'five');
+  // "one two hundred" = twelve hundred = 1200
+  t = t.replace(/\bone\s+(two|three|four|five|six|seven|eight|nine)\s+hundred\b/g, (m, n) => String((10 + SMALL[n]) * 100));
   // "one 200", "one and 200", "twelve 200" -> 1200
   t = t.replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\s+(?:and\s+)?(\d{3})\b/g, (m, w, d) => String(SMALL[w]) + d);
   // "1 and 200" -> 1200
@@ -75,10 +79,17 @@ export function parseExpense(input) {
   t = t.replace(new RegExp(NUM + '\\s*(?:litres?|liters?|ltrs?|l)\\b'), (m, n) => { litres = toNum(n); return ' '; });
 
   const m = t.match(new RegExp(NUM));
-  if (!m) return { error: 'I did not catch an amount. Say for example: add 1200 in petrol.' };
-  const amount = toNum(m[1]);
-  if (!(amount > 0) || amount > 10000000) return { error: 'That amount looks wrong: ' + m[1] };
-  t = t.replace(m[0], ' ');
+  let amount;
+  if (m) {
+    amount = toNum(m[1]);
+    t = t.replace(m[0], ' ');
+  } else if (litres != null) {
+    amount = litres; // only one number was said, and it was heard as litres: treat it as the amount
+    litres = null;
+  } else {
+    return { error: 'I did not catch an amount. Say for example: add 1200 in petrol.' };
+  }
+  if (!(amount > 0) || amount > 10000000) return { error: 'That amount looks wrong: ' + amount };
 
   let category = 'Other';
   for (const [name, re] of CATEGORIES) if (re.test(t)) { category = name; break; }
