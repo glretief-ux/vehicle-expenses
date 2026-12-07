@@ -215,64 +215,115 @@ export default {
 
 const PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Vehicle Expenses</title>
 <style>
-:root{--bg:#0f1419;--card:#1a222c;--ink:#e8edf2;--mute:#8b98a6;--acc:#f5a623;--line:#2a3542}
+:root{--bg:#0b1020;--card:#151b30;--ink:#f1f4ff;--mute:#8e99b8;--line:#232b47}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;padding:16px;max-width:760px;margin:auto}
-h1{font-size:22px;margin:4px 0 14px}h2{font-size:15px;color:var(--mute);margin:22px 0 8px;text-transform:uppercase;letter-spacing:.05em}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.card{background:var(--card);border-radius:12px;padding:12px}
-.card b{display:block;font-size:20px;margin-top:2px}.card span{color:var(--mute);font-size:12px}
-.row{display:flex;gap:8px}
-input{flex:1;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:12px;font-size:16px}
-button{background:var(--acc);color:#111;border:0;border-radius:10px;padding:12px 16px;font-weight:700;font-size:15px}
-button.ghost{background:transparent;color:var(--mute);border:1px solid var(--line);padding:6px 10px;font-weight:400}
-.bar{margin:6px 0}.bar div.t{display:flex;justify-content:space-between;font-size:14px}
-.bar div.f{height:8px;background:var(--acc);border-radius:4px;margin-top:3px}
-.item{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
-.item small{color:var(--mute);display:block}
-#msg{color:var(--acc);min-height:20px;margin-top:8px;font-size:14px}
-</style></head><body>
-<h1>Vehicle Expenses</h1>
-<div class="row"><input id="txt" placeholder="add 1200 in petrol" autocomplete="off"><button id="go">Add</button></div>
+body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#1d2a6b55,transparent),radial-gradient(900px 500px at 100% 0,#7b2ff755,transparent),var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:0 0 40px;min-height:100vh}
+.wrap{max-width:780px;margin:auto;padding:0 16px}
+header{padding:calc(env(safe-area-inset-top) + 22px) 0 6px;display:flex;align-items:center;gap:12px}
+.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,#ff7a18,#ff3d81);display:grid;place-items:center;font-size:24px;box-shadow:0 6px 18px #ff3d8155}
+h1{font-size:22px;margin:0;letter-spacing:-.01em}
+.sub{color:var(--mute);font-size:13px}
+.add{margin:16px 0 4px;display:flex;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px}
+.add input{flex:1;background:transparent;border:0;color:var(--ink);font-size:16px;padding:10px 12px;outline:none;min-width:0}
+.add button{background:linear-gradient(135deg,#00c6ff,#7b2ff7);color:#fff;border:0;border-radius:12px;padding:10px 20px;font-weight:700;font-size:15px}
+#msg{min-height:22px;margin:8px 4px;font-size:14px;color:#4ade80}
+#msg.err{color:#ff6b81}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px}
+.stat{border-radius:16px;padding:14px 12px;color:#fff;position:relative;overflow:hidden}
+.stat:nth-child(1){background:linear-gradient(135deg,#7b2ff7,#f107a3)}
+.stat:nth-child(2){background:linear-gradient(135deg,#00c6ff,#0072ff)}
+.stat:nth-child(3){background:linear-gradient(135deg,#11998e,#38ef7d)}
+.stat span{font-size:12px;opacity:.9;text-transform:uppercase;letter-spacing:.06em}
+.stat b{display:block;font-size:21px;margin:4px 0 2px}
+.stat small{opacity:.85;font-size:12px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-top:16px}
+h2{font-size:13px;color:var(--mute);margin:0 0 12px;text-transform:uppercase;letter-spacing:.08em}
+.donutrow{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.donut{width:150px;height:150px;border-radius:50%;position:relative;flex:none}
+.donut::after{content:"";position:absolute;inset:26px;background:var(--card);border-radius:50%}
+.donut div{position:absolute;inset:0;display:grid;place-items:center;text-align:center;z-index:1;font-weight:700;font-size:15px}
+.donut small{display:block;color:var(--mute);font-weight:400;font-size:11px}
+.legend{flex:1;min-width:180px}
+.lg{display:flex;align-items:center;justify-content:space-between;padding:6px 0;font-size:14px}
+.lg i{width:12px;height:12px;border-radius:4px;display:inline-block;margin-right:8px}
+.lg em{font-style:normal;color:var(--mute);font-size:12px;margin-left:6px}
+.bar{margin:10px 0}.bar .t{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
+.bar .tr{height:10px;background:#0d1226;border-radius:6px;overflow:hidden}
+.bar .f{height:100%;border-radius:6px}
+.cols{display:flex;align-items:flex-end;gap:8px;height:150px;padding-top:10px}
+.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0}
+.col .b{width:100%;max-width:38px;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,#ff7a18,#ff3d81)}
+.col small{font-size:10px;color:var(--mute);margin-top:6px;white-space:nowrap}
+.col .v{font-size:10px;color:var(--ink);margin-bottom:3px}
+.item{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px;flex:none}
+.item .m{flex:1;min-width:0}
+.item .m div{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item small{color:var(--mute);font-size:12px}
+.item b{font-size:16px}
+.x{background:transparent;border:1px solid var(--line);color:var(--mute);border-radius:8px;width:30px;height:30px;font-size:14px;margin-left:8px}
+.foot{display:flex;gap:10px;margin-top:18px}
+.ghost{background:transparent;border:1px solid var(--line);color:var(--mute);border-radius:10px;padding:9px 14px;font-size:14px}
+.empty{color:var(--mute);font-size:14px;padding:6px 0}
+@media(max-width:420px){.stat b{font-size:17px}}
+</style></head><body><div class="wrap">
+<header><div class="logo">&#128663;</div><div><h1>Vehicle Expenses</h1><div class="sub" id="sub">Your running costs, all in one place</div></div></header>
+<div class="add"><input id="txt" placeholder="add 1200 in petrol" autocomplete="off"><button id="go">Add</button></div>
 <div id="msg"></div>
-<div class="cards" id="cards"></div>
-<h2>This month by category</h2><div id="catm"></div>
-<h2>This year by category</h2><div id="caty"></div>
-<h2>Monthly totals</h2><div id="months"></div>
-<h2>Recent</h2><div id="recent"></div>
-<p><button class="ghost" id="csv">Download CSV</button> <button class="ghost" id="tok">Change token</button></p>
+<div class="stats" id="cards"></div>
+<div class="panel"><h2>This month</h2><div class="donutrow"><div class="donut" id="donut"></div><div class="legend" id="legend"></div></div></div>
+<div class="panel"><h2>This year by category</h2><div id="caty"></div></div>
+<div class="panel"><h2>Monthly totals</h2><div class="cols" id="months"></div></div>
+<div class="panel"><h2>Recent entries</h2><div id="recent"></div></div>
+<div class="foot"><button class="ghost" id="csv">Download CSV</button><button class="ghost" id="tok">Change token</button></div>
+</div>
 <script>
 var CUR=__CUR__;var token='';try{token=localStorage.getItem('vt')||''}catch(e){}
+var COL={'Fuel':['#ff7a18','&#9981;'],'Service':['#00c6ff','&#128295;'],'Tyres':['#a78bfa','&#128739;'],'Repairs':['#ff3d81','&#128297;'],'Insurance':['#38ef7d','&#128737;'],'Licence':['#facc15','&#128196;'],'Tolls & Parking':['#22d3ee','&#127359;'],'Washing':['#60a5fa','&#128703;'],'Fines':['#f87171','&#9888;'],'Other':['#94a3b8','&#128230;']};
+function cc(c){return (COL[c]||COL.Other)}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function fmt(n){return CUR+Number(n).toLocaleString(undefined,{maximumFractionDigits:2})}
+function icon(c){var d=el('div','ic');d.style.background=cc(c)[0]+'33';d.innerHTML=cc(c)[1];return d}
 function askToken(){var t=prompt('Enter your access token');if(t){token=t.trim();try{localStorage.setItem('vt',token)}catch(e){}load()}}
 function api(path,opt){opt=opt||{};opt.headers=Object.assign({Authorization:'Bearer '+token},opt.headers||{});
   return fetch(path,opt).then(function(r){if(r.status===401){askToken();throw new Error('auth')}return r})}
+function donut(rows,total){var d=document.getElementById('donut'),lg=document.getElementById('legend');d.textContent='';lg.textContent='';
+  if(!rows.length||!total){d.style.background='#232b47';var c0=el('div');c0.appendChild(el('span','',fmt(0)));d.appendChild(c0);lg.appendChild(el('div','empty','Nothing recorded this month yet'));return}
+  var acc=0,parts=[];rows.forEach(function(r){var s=acc/total*100;acc+=r.total;parts.push(cc(r.category)[0]+' '+s+'% '+(acc/total*100)+'%')});
+  d.style.background='conic-gradient('+parts.join(',')+')';
+  var c=el('div');c.appendChild(el('span','',fmt(total)));c.appendChild(el('small','','this month'));d.appendChild(c);
+  rows.forEach(function(r){var l=el('div','lg');var a=el('span');var i=el('i');i.style.background=cc(r.category)[0];a.appendChild(i);a.appendChild(document.createTextNode(r.category));
+    var b=el('span');b.appendChild(document.createTextNode(fmt(r.total)));b.appendChild(el('em','',Math.round(r.total/total*100)+'%'));l.appendChild(a);l.appendChild(b);lg.appendChild(l)})}
 function bars(id,rows){var box=document.getElementById(id);box.textContent='';var max=0;rows.forEach(function(r){if(r.total>max)max=r.total});
-  if(!rows.length){box.appendChild(el('div','card','Nothing yet'));return}
+  if(!rows.length){box.appendChild(el('div','empty','Nothing yet'));return}
   rows.forEach(function(r){var b=el('div','bar');var t=el('div','t');t.appendChild(el('span','',r.category));t.appendChild(el('span','',fmt(r.total)));b.appendChild(t);
-    var f=el('div','f');f.style.width=(max?Math.round(r.total/max*100):0)+'%';b.appendChild(f);box.appendChild(b)})}
+    var tr=el('div','tr');var f=el('div','f');f.style.width=(max?Math.round(r.total/max*100):0)+'%';f.style.background='linear-gradient(90deg,'+cc(r.category)[0]+','+cc(r.category)[0]+'aa)';tr.appendChild(f);b.appendChild(tr);box.appendChild(b)})}
 function load(){if(!token){askToken();return}
   api('/api/summary').then(function(r){return r.json()}).then(function(d){
     var c=document.getElementById('cards');c.textContent='';
-    [['This month',d.month],['This year',d.year],['All time',d.all]].forEach(function(x){var k=el('div','card');k.appendChild(el('span','',x[0]));k.appendChild(el('b','',fmt(x[1].total)));k.appendChild(el('span','',x[1].count+' entries'));c.appendChild(k)});
-    bars('catm',d.catMonth);bars('caty',d.catYear);
-    var m=document.getElementById('months');m.textContent='';
-    d.months.forEach(function(x){var i=el('div','item');i.appendChild(el('span','',x.month));i.appendChild(el('b','',fmt(x.total)));m.appendChild(i)});
+    [['This month',d.month],['This year',d.year],['All time',d.all]].forEach(function(x){var k=el('div','stat');k.appendChild(el('span','',x[0]));k.appendChild(el('b','',fmt(x[1].total)));k.appendChild(el('small','',x[1].count+' entries'));c.appendChild(k)});
+    donut(d.catMonth,d.month.total);bars('caty',d.catYear);
+    var m=document.getElementById('months');m.textContent='';var rows=d.months.slice().reverse(),mx=0;rows.forEach(function(x){if(x.total>mx)mx=x.total});
+    if(!rows.length)m.appendChild(el('div','empty','Nothing yet'));
+    rows.forEach(function(x){var col=el('div','col');col.appendChild(el('div','v',Math.round(x.total).toLocaleString()));var b=el('div','b');b.style.height=Math.max(4,Math.round(x.total/mx*100))+'px';col.appendChild(b);col.appendChild(el('small','',x.month.slice(2)));m.appendChild(col)});
     var rc=document.getElementById('recent');rc.textContent='';
-    d.recent.forEach(function(x){var i=el('div','item');var l=el('div');l.appendChild(el('span','',x.category+(x.note?' - '+x.note:'')));
-      var s=el('small','',x.day+(x.vehicle?' - '+x.vehicle:'')+(x.litres?' - '+x.litres+' L':'')+(x.odometer?' - '+x.odometer+' km':''));l.appendChild(s);i.appendChild(l);
-      var r=el('div');r.appendChild(el('b','',fmt(x.amount)+' '));var del=el('button','ghost','x');del.onclick=function(){if(confirm('Delete this entry?'))api('/api/expenses/'+x.id,{method:'DELETE'}).then(load)};r.appendChild(del);i.appendChild(r);rc.appendChild(i)})
+    if(!d.recent.length)rc.appendChild(el('div','empty','No entries yet. Say: add 1200 in petrol'));
+    d.recent.forEach(function(x){var i=el('div','item');i.appendChild(icon(x.category));var l=el('div','m');l.appendChild(el('div','',x.category+(x.note?' - '+x.note:'')));
+      l.appendChild(el('small','',x.day+(x.vehicle?' - '+x.vehicle:'')+(x.litres?' - '+x.litres+' L':'')+(x.odometer?' - '+x.odometer+' km':'')));i.appendChild(l);
+      i.appendChild(el('b','',fmt(x.amount)));var del=el('button','x','x');del.onclick=function(){if(confirm('Delete this entry?'))api('/api/expenses/'+x.id,{method:'DELETE'}).then(load)};i.appendChild(del);rc.appendChild(i)})
   }).catch(function(){})}
 function add(){var v=document.getElementById('txt').value.trim();if(!v)return;
   api('/api/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:v})}).then(function(r){return r.json()}).then(function(d){
-    document.getElementById('msg').textContent=d.say||'';if(d.ok){document.getElementById('txt').value='';load()}}).catch(function(){})}
+    var m=document.getElementById('msg');m.textContent=d.say||'';m.className=d.ok?'':'err';if(d.ok){document.getElementById('txt').value='';load()}}).catch(function(){})}
 document.getElementById('go').onclick=add;
 document.getElementById('txt').onkeydown=function(e){if(e.key==='Enter')add()};
 document.getElementById('tok').onclick=askToken;
 document.getElementById('csv').onclick=function(){api('/api/export.csv').then(function(r){return r.blob()}).then(function(b){var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='vehicle-expenses.csv';a.click()})};
 load();
-</script></body></html>`;
+<\/script></body></html>`;
